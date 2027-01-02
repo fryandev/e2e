@@ -92,9 +92,10 @@ export interface MobileScreenMembers {
 }
 
 /** `screen` on a mobile target: the app on the device. */
-export type MobileScreen<Platform extends string = MobilePlatform> = Screen & ([Platform] extends ['harmonyos'] ? Omit<MobileScreenMembers, 'navigate' | 'keyboard'> & {
-  readonly keyboard: Keyboard & { readonly dismiss?: never };
-} : MobileScreenMembers);
+export interface MobileScreen extends Screen, MobileScreenMembers {
+  readonly keyboard: MobileKeyboard;
+  navigate(url: string, options?: MobileNavigateOptions): Promise<void>;
+}
 
 /**
  * `context` on a mobile target: the app on one device, with its one screen
@@ -103,6 +104,6 @@ export type MobileScreen<Platform extends string = MobilePlatform> = Screen & ([
  * device.
  */
 export interface MobileContext<Platform extends MobilePlatform = MobilePlatform> extends ContextBase<Platform, MobileMetadata>, MobileContextMembers {
-  readonly screen: MobileScreen<Platform>;
+  readonly screen: MobileScreen;
   readonly app: MobileApp;
 }

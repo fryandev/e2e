@@ -9,7 +9,7 @@ import type { AgentDeviceClient, MobileOptions } from './options.ts';
 import { deviceSelection, type SlotBinding } from './bindings.ts';
 import { parsePlistDict } from './plist.ts';
 import { attachTarget, type AttachedSession } from './attach.ts';
-import { bindConfiguredDevices, harmonyDevice, harmonyPhone, isDeviceList, listDevices } from './pool.ts';
+import { bindConfiguredDevices, harmonyDevice, isDeviceList, listDevices } from './pool.ts';
 import type { MobileRuntime } from './worker.ts';
 
 const MACHINE_CHECKS = new Set(['agent-device', 'toolchain', 'ios-runner-cache']);
@@ -94,7 +94,7 @@ export async function mobileDoctor(runtime: MobileRuntime, info: DoctorInfo): Pr
     let binding: Pick<SlotBinding, 'device' | 'deviceId'> | undefined = configured;
     if (options.platform === 'harmonyos' && found === undefined) {
       try {
-        const phone = await harmonyPhone(client, name === undefined ? undefined : { device: name }, session, info.signal);
+        const phone = await runtime.pool.harmonyPhone(client, name === undefined ? undefined : { device: name }, session, info.signal);
         binding = { deviceId: phone.id };
       } catch (cause) {
         if (info.signal.aborted) throw cause;
@@ -108,7 +108,7 @@ export async function mobileDoctor(runtime: MobileRuntime, info: DoctorInfo): Pr
     );
     for (const check of result.checks) {
       if (DROPPED_CHECKS.has(check.id) || !CHECK_ID.test(check.id)) continue;
-      const status = statusOf(check.status);
+      const status = options.platform === 'harmonyos' && check.id === 'target-app' && check.status === 'info' ? 'skip' : statusOf(check.status);
       if (status === undefined) continue;
       if (MACHINE_CHECKS.has(check.id)) {
         if (reported.has(check.id)) continue;

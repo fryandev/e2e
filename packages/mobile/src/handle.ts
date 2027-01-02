@@ -5,14 +5,13 @@ import type { MobileExtension } from './engine.ts';
 import { appLabel, navigationLink, screenLink } from './links.ts';
 import type { MobileNavigateOptions } from './fixtures.ts';
 import { navigateOptions, openOptions } from './launch-options.ts';
-import type { MobilePlatform } from './options.ts';
 import type { AgentDeviceSurface, InstallAppOptions } from './surface.ts';
 import { unsupported, type InputBudget } from './support.ts';
 
 /** One open handle on a mobile target: an app on one device, as `runtime.launch()` returns it. */
-export type MobileHandle<Platform extends string = MobilePlatform> = EngineSessionHandle<MobileExtension<Platform>>;
+export type MobileHandle = EngineSessionHandle<MobileExtension>;
 
-const surfaces = new WeakMap<object, RevocableHandle<AgentDeviceSurface>>();
+const surfaces = new WeakMap<MobileHandle, RevocableHandle<AgentDeviceSurface>>();
 
 export function surfaceOf(handle: MobileHandle): AgentDeviceSurface | undefined {
   return surfaces.get(handle)?.current;
@@ -34,7 +33,6 @@ async function operate<T>(
   }
 }
 
-export function sessionHandle<Platform extends MobilePlatform>(held: RevocableHandle<AgentDeviceSurface<Platform>>): MobileHandle<Platform>;
 export function sessionHandle(held: RevocableHandle<AgentDeviceSurface>): MobileHandle {
   const harmony = held.value.options.platform === 'harmonyos';
   const handle: MobileHandle = {
@@ -106,8 +104,8 @@ export function sessionHandle(held: RevocableHandle<AgentDeviceSurface>): Mobile
             if (!harmony) throw new Error('Mobile handles require keyboard.dismiss');
             return {
               ...core,
-              dismiss: async () => { throw unsupported('screen.keyboard.dismiss is unavailable on HarmonyOS'); },
-              isShown: async () => { throw unsupported('screen.keyboard.isShown is unavailable on HarmonyOS'); },
+              dismiss: screenStep({ name: 'screen.keyboard.dismiss' }, async () => { throw unsupported('screen.keyboard.dismiss is unavailable on HarmonyOS'); }),
+              isShown: screenStep({ name: 'screen.keyboard.isShown' }, async () => { throw unsupported('screen.keyboard.isShown is unavailable on HarmonyOS'); }),
             };
           }
           return {

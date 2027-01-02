@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppError } from 'agent-device';
 import type { EngineDoctorOptions } from '@e2e-dev/core/engine';
 import { parsePlist, parsePlistDict } from '../../src/plist.ts';
-import { harness, PROJECT_ROOT, type Harness, type HarnessOptions } from '../helpers/harness.ts';
+import { harness, HOST_TAG, PROJECT_ROOT, type Harness, type HarnessOptions } from '../helpers/harness.ts';
 
 const SIMULATOR_UDID = '0F5D8E2A-6B7C-4D3E-9A1B-2C3D4E5F6A7B';
 
@@ -106,6 +106,22 @@ describe('doctor', () => {
     await h.engine.doctor!(info(h));
     expect(h.fake.lastArgs('command.doctor')).toMatchObject({ platform: 'harmonyos', serial: 'HDC-A' });
     expect(h.fake.lastArgs('command.doctor')).not.toHaveProperty('device');
+  });
+
+  it('reclaims a dead HarmonyOS session and reports skipped app verification', async () => {
+    const h = doctorHarness({ platform: 'harmonyos', device: 'HDC-A' });
+    const owner = `e2e-h${HOST_TAG}-p2000000000-boot-0123abcd`;
+    h.fake.respond('devices.list', () => [
+      { id: 'HDC-A', name: 'Mate', platform: 'harmonyos', kind: 'device', target: 'mobile', booted: true, claimedBy: { session: owner } },
+    ]);
+    h.fake.respond('command.doctor', () => ({ checks: [
+      { id: 'target-app', status: 'info', summary: 'Target app installation checks are not supported for HarmonyOS.' },
+    ] }));
+    expect(await h.engine.doctor!(info(h))).toEqual([
+      { id: 'target-app', status: 'skip', message: expect.stringContaining('not supported') },
+    ]);
+    expect(h.sessions).toContain(owner);
+    expect(h.fake.methods()).toEqual(['devices.list', 'sessions.close', 'command.doctor']);
   });
 
   it('reports a missing HarmonyOS phone as a failed device check', async () => {

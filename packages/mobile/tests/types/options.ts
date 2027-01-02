@@ -27,14 +27,7 @@ const farm = {
 
 const harmonyApp = { bundleId: 'com.example.app' };
 ({ app: harmonyApp, platform: 'harmonyos', device: 'HDC-A' }) satisfies MobileOptions<'harmonyos'>;
-({ app: harmonyApp, platform: 'harmonyos', snapshot: 'full' }) satisfies MobileOptions<'harmonyos'>;
-({ app: harmonyApp, platform: 'harmonyos', snapshot: undefined }) satisfies MobileOptions<'harmonyos'>;
-// @ts-expect-error HarmonyOS requires full snapshots to identify private input labels.
-({ app: harmonyApp, platform: 'harmonyos', snapshot: 'interactive' }) satisfies MobileOptions<'harmonyos'>;
-// @ts-expect-error the factory infers the HarmonyOS snapshot restriction.
 mobile({ app: harmonyApp, platform: 'harmonyos', snapshot: 'interactive' });
-mobile({ app: { bundleId: 'Settings' }, platform: 'ios', snapshot: 'interactive' });
-mobile({ app: { bundleId: 'Settings' }, platform: 'android', snapshot: 'interactive' });
 // @ts-expect-error HarmonyOS accepts one local phone per target.
 ({ app: harmonyApp, platform: 'harmonyos', device: ['HDC-A'] }) satisfies MobileOptions<'harmonyos'>;
 // @ts-expect-error a hosted provider cannot lease a local HarmonyOS target.

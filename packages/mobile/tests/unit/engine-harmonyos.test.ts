@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { validateApp } from '../../src/app.ts';
 import { DevicePool } from '../../src/pool.ts';
 import { createFakeClient } from '../helpers/fake-client.ts';
-import { mobile, mobileRuntime } from '../../src/engine.ts';
+import { mobile } from '../../src/engine.ts';
 import { encodePng } from '../helpers/png.ts';
 import { harness, HOST_TAG, operation, stepFactory, UNREAD_SCREEN } from '../helpers/harness.ts';
 
@@ -14,16 +14,6 @@ afterEach(() => vi.unstubAllEnvs());
 describe('local HarmonyOS target', () => {
   const phone = { id: 'HDC-A', name: 'Mate', platform: 'harmonyos', kind: 'device', target: 'mobile', booted: true };
   const other = { ...phone, id: 'HDC-B' };
-
-  it('refuses interactive snapshots at config load before creating a device client', () => {
-    const options = { app: { bundleId: 'com.example.counter' }, platform: 'harmonyos', snapshot: 'interactive' } as const;
-    const createClient = vi.fn(() => createFakeClient().client);
-    // @ts-expect-error Untyped callers must still receive a configuration error.
-    expect(() => mobile(options)).toThrowError(expect.objectContaining({ code: 'INVALID_CONFIG' }));
-    // @ts-expect-error The runtime guard also precedes client creation.
-    expect(() => mobileRuntime(options, createClient)).toThrow(/HarmonyOS requires.*full/);
-    expect(createClient).not.toHaveBeenCalled();
-  });
 
   it('rejects a device provider before an untyped caller can select a local phone', () => {
     const provider = { name: 'hosted', acquire: vi.fn(), release: vi.fn() };
@@ -116,8 +106,8 @@ describe('local HarmonyOS target', () => {
     const context = await launch(h.engine);
     try {
       await context.app.open();
-      await expect(context.screen.keyboard.dismiss()).rejects.toMatchObject({ code: 'UNSUPPORTED_CAPABILITY' });
-      await expect(context.screen.keyboard.isShown()).rejects.toMatchObject({ code: 'UNSUPPORTED_CAPABILITY' });
+      await expect(context.screen.keyboard.dismiss()).rejects.toMatchObject({ name: 'E2EError', code: 'UNSUPPORTED_CAPABILITY' });
+      await expect(context.screen.keyboard.isShown()).rejects.toMatchObject({ name: 'E2EError', code: 'UNSUPPORTED_CAPABILITY' });
       await expect(context.screen.keyboard.press('Backspace')).rejects.toMatchObject({ code: 'UNSUPPORTED_CAPABILITY' });
       await expect(context.screen.keyboard.press('Enter')).rejects.toMatchObject({ code: 'UNSUPPORTED_CAPABILITY' });
       expect(h.fake.methods()).not.toContain('command.keyboard');
@@ -159,7 +149,7 @@ describe('local HarmonyOS target', () => {
     const h = harness({ platform: 'harmonyos', device: phone.id });
     h.fake.respond('devices.list', () => [phone]);
     const root = { index: 0, depth: 0, type: 'Application', rect: { x: 0, y: 0, width: 2, height: 2 } };
-    const field = { index: 1, parentIndex: 0, depth: 1, type: 'TextInput', value: 'private text' };
+    const field = { index: 1, parentIndex: 0, depth: 1, type: 'TextInput', password: true, value: 'private text' };
     const png = encodePng({ width: 2, height: 2, channels: 4, pixels: new Uint8Array(16).fill(255) });
     h.fake.respond('capture.screenshot', (args) => {
       const { path } = args as { path: string };
@@ -179,133 +169,38 @@ describe('local HarmonyOS target', () => {
     expect(Buffer.from(observation.pixels!.data)).toEqual(Buffer.from(png));
     const artifact = await h.handle.artifacts!.screenshot({}, operation());
     expect(Buffer.from(await artifact.arrayBuffer())).toEqual(Buffer.from(png));
-    h.fake.respond('capture.snapshot', () => ({
-      nodes: [root, { index: 1, parentIndex: 0, depth: 1, type: 'Button', label: 'borrowed private text' }],
-      truncated: true,
-    }));
-    const truncated = await h.handle.observe!({ pixels: true }, operation());
-    expect(JSON.stringify(truncated.root)).not.toContain('borrowed private text');
-    expect(Buffer.from(truncated.pixels!.data)).toEqual(Buffer.from(png));
   });
 
-  it.each([
-    { snapshot: undefined, type: 'TextInput', password: false },
-    { snapshot: 'full', type: 'TextInput', password: false },
-    { snapshot: 'full', type: 'Search', password: false },
-    { snapshot: 'full', type: 'RichEditor', password: false },
-    { snapshot: 'full', type: 'CustomControl', password: true },
-    { snapshot: 'full', type: 'CustomCombo', password: false },
-  ] as const)('omits the value of an ArkUI $type from the tree with snapshot $snapshot', async ({ snapshot, type, password }) => {
+  it.each(['full', 'interactive'] as const)('keeps visible controls locatable in a truncated %s snapshot', async (snapshot) => {
     const h = harness({ platform: 'harmonyos', device: phone.id, snapshot });
     h.fake.respond('devices.list', () => [phone]);
-    let generation = 0;
-    const field = { index: 1, parentIndex: 0, depth: 1, type, password, ...(type === 'CustomCombo' ? { roleDescription: 'combo box' } : {}), value: '  secret-password\n' };
-    const root = { index: 0, depth: 0, type: 'Application', rect: { x: 0, y: 0, width: 2, height: 2 } };
-    const button = { ref: '@e3', index: 3, parentIndex: 0, depth: 1, type: 'Button', label: 'Continue', value: 'Continue', rect: { x: 1, y: 1, width: 1, height: 1 } };
-    h.fake.respond('capture.snapshot', (args) => {
-      generation += 1;
-      return {
-        refsGeneration: generation,
-        nodes: (args as { interactiveOnly?: boolean }).interactiveOnly ? [button] : [
-          { ...root, value: 'Form: ' + field.value },
-          { index: 6, parentIndex: 0, depth: 1, type: 'Button', label: field.value.trim() },
-          { index: 7, parentIndex: 0, depth: 1, type: 'Button', label: ('Form: ' + field.value).trim() },
-          { ...field, label: field.value, rect: { x: 0, y: 0, width: 1, height: 1 } },
-          { index: 4, parentIndex: 1, depth: 2, type: 'Stack', label: field.value },
-          { index: 5, parentIndex: 4, depth: 3, type: 'Text', value: field.value },
-          { index: 2, parentIndex: 0, depth: 1, type: 'Text', value: 'static caption' },
-          button,
-        ],
-      };
-    });
-    h.fake.respond('interactions.press', (args) => {
-      expect((args as { ref: string }).ref).toBe(formatPinnedRef(button.ref, generation));
-      return {};
-    });
-    const png = encodePng({ width: 2, height: 2, channels: 4, pixels: new Uint8Array(16).fill(255) });
-    h.fake.respond('capture.screenshot', (args) => {
-      const { path } = args as { path: string };
-      writeFileSync(path, png);
-      return { path };
-    });
-    await h.start();
-    await h.open();
-    await h.handle.openApp!(undefined, operation());
-    const treeOnly = await h.handle.observe!({}, operation());
-    const observation = await h.handle.observe!({ pixels: true }, operation());
-    expect(JSON.stringify(observation.root)).toContain('static caption');
-    expect(JSON.stringify(treeOnly.root)).toContain('static caption');
-    expect(JSON.stringify(treeOnly.root)).not.toContain(field.value.trim());
-    expect(JSON.stringify(observation.root)).not.toContain(field.value.trim());
-    const nodes = observation.root.children!.flatMap((node) => [node, ...(node.children ?? [])]);
-    const masked = nodes.find((node) => node.states?.secure);
-    expect(masked).toBeDefined();
-    expect(masked!.inputPurpose).toBe(password ? 'password' : undefined);
-    const target = nodes.find((node) => node.name === 'Continue')!;
-    await h.handle.perform!(target.ref, { kind: 'tap' }, operation());
-    expect(h.fake.methods()).toContain('interactions.press');
+    h.fake.respond('capture.snapshot', () => ({
+      nodes: [{ index: 0, type: 'Button', label: 'Save', ref: 'e1' }],
+      truncated: true,
+    }));
+    await using context = await launch(h.engine);
+    await context.app.open();
+    expect(await context.screen.getByRole('button', { name: 'Save' }).count()).toBe(1);
   });
 
-  it('withholds a label borrowed from an input whose originalText is missing from the snapshot', async () => {
+  it('allows reading ordinary ArkUI values and protects driver-marked passwords', async () => {
     const h = harness({ platform: 'harmonyos', device: phone.id });
-    h.fake.respond('devices.list', () => [phone]);
-    h.fake.respond('capture.snapshot', () => ({ nodes: [
-      { index: 0, type: 'Application', rect: { x: 0, y: 0, width: 10, height: 30 }, value: 'Summary: synthetic input' },
-      { index: 1, parentIndex: 0, type: 'Stack', rect: { x: 0, y: 0, width: 10, height: 9 } },
-      { index: 2, parentIndex: 1, type: 'Button', hittable: true, label: 'synthetic input', rect: { x: 0, y: 0, width: 3, height: 3 } },
-      { index: 3, parentIndex: 1, type: 'TextInput', value: ' ', rect: { x: 4, y: 0, width: 3, height: 3 } },
-      { index: 4, parentIndex: 0, type: 'Button', hittable: true, label: 'Help', rect: { x: 0, y: 20, width: 3, height: 3 } },
-      { index: 5, parentIndex: 0, type: 'Button', value: 'Continue', rect: { x: 5, y: 20, width: 3, height: 3 } },
-    ] }));
-    await h.start();
-    await h.open();
-    await h.handle.openApp!(undefined, operation());
-    const tree = JSON.stringify((await h.handle.observe!({}, operation())).root);
-    expect(tree).not.toContain('synthetic input');
-    expect(tree).toContain('Continue');
-    expect(tree).toContain('Help');
-  });
-
-  it.each([
-    { name: 'a row four times the control height', rowHeight: 12, inputRect: { x: 4, y: 0, width: 3, height: 3 }, container: false, buttonText: 'Continue' },
-    { name: 'an input outside its row geometry', rowHeight: 9, inputRect: { x: 20, y: 20, width: 3, height: 3 }, container: false, buttonText: 'Continue' },
-    { name: 'a hittable ancestor around an unknown-text input', rowHeight: 9, inputRect: undefined, container: true, buttonText: 'Continue' },
-  ])('withholds borrowed labels for $name', async ({ rowHeight, inputRect, container, buttonText }) => {
-    const h = harness({ platform: 'harmonyos', device: phone.id });
-    h.fake.respond('devices.list', () => [phone]);
-    h.fake.respond('capture.snapshot', () => ({ nodes: [
-      { index: 0, type: 'Application', rect: { x: 0, y: 0, width: 30, height: 30 }, value: 'Summary: synthetic input' },
-      { index: 1, parentIndex: 0, type: 'Stack', rect: { x: 0, y: 0, width: 10, height: rowHeight }, ...(container ? { hittable: true, label: 'synthetic input' } : {}) },
-      { index: 2, parentIndex: 1, type: 'Button', hittable: true, label: 'synthetic input', rect: { x: 0, y: 0, width: 3, height: 3 } },
-      { index: 3, parentIndex: 1, type: 'TextInput', hittable: false, value: ' ', ...(inputRect === undefined ? {} : { rect: inputRect }) },
-      { index: 4, parentIndex: 0, type: 'Button', hittable: true, label: 'Help', rect: { x: 0, y: 20, width: 3, height: 3 } },
-      { index: 5, parentIndex: 0, type: 'Button', value: 'Continue', rect: { x: 5, y: 20, width: 3, height: 3 } },
-    ] }));
-    await h.start();
-    await h.open();
-    await h.handle.openApp!(undefined, operation());
-    const tree = JSON.stringify((await h.handle.observe!({}, operation())).root);
-    expect(tree).not.toContain('synthetic input');
-    expect(tree).toContain('Continue');
-    expect(tree).toContain('Help');
-    expect(tree).toContain(buttonText);
-  });
-
-  it('keeps unrelated captions and button text when an input holds a short value', async () => {
-    const h = harness({ platform: 'harmonyos', device: phone.id, bundleId: 'com.example.counter' });
     h.fake.respond('devices.list', () => [phone]);
     h.fake.respond('capture.snapshot', () => ({ nodes: [
       { index: 0, type: 'Application' },
-      { index: 1, parentIndex: 0, type: 'TextInput', value: 'a', label: 'Account', placeholder: 'Name' },
-      { index: 2, parentIndex: 0, type: 'Text', value: 'Account', label: 'Account' },
-      { index: 3, parentIndex: 0, type: 'Button', value: 'Save Name', label: 'Save Name' },
-      { index: 4, parentIndex: 0, type: 'Button', hittable: true, value: 'a', label: 'a' },
+      { index: 1, parentIndex: 0, type: 'TextInput', identifier: 'name', value: 'Ada', label: 'Name' },
+      { index: 2, parentIndex: 0, type: 'RichEditor', identifier: 'notes', value: 'Notes' },
+      { index: 3, parentIndex: 0, type: 'TextInput', identifier: 'pin', password: true, value: '1234' },
+      { index: 4, parentIndex: 0, type: 'Button', hittable: true, label: 'Ada' },
     ] }));
     await using context = await launch(h.engine);
     await context.app.open();
-    expect(await context.screen.getByRole('button', { name: 'a', exact: true }).count()).toBe(1);
-    expect(await context.screen.getByRole('button', { name: 'Save Name' }).count()).toBe(1);
-    expect(await context.screen.getByText('Account').count()).toBe(1);
+    const { screen } = context;
+    expect(await screen.getByTestId('name').inputValue()).toBe('Ada');
+    expect(await screen.getByTestId('name').textContent()).toBe('Name');
+    expect(await screen.getByTestId('notes').inputValue()).toBe('Notes');
+    expect(await screen.getByRole('button', { name: 'Ada' }).count()).toBe(1);
+    await expect(screen.getByTestId('pin').inputValue()).rejects.toMatchObject({ code: 'POLICY_DENIED' });
   });
 
   it('reports a refused close for an engine-owned HarmonyOS session', async () => {

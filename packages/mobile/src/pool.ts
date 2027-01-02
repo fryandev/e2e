@@ -108,31 +108,6 @@ export function harmonyDevice(options: MobileOptions): string | undefined {
   return process.env[DEVICE_VARIABLE]?.trim() || (typeof options.device === 'string' ? options.device : undefined);
 }
 
-export async function harmonyPhone(client: AgentDeviceClient, binding: Pick<SlotBinding, 'device' | 'deviceId'> | undefined, session: string, signal: AbortSignal, options: {
-  reclaim?: (owner: string) => Promise<boolean>;
-  prepare?: PoolPrepareInfo | undefined;
-} = {}): Promise<HarmonyPhone> {
-  const selected = binding?.deviceId ?? binding?.device;
-  const inventory = await runCommand('devices', () => client.devices.list({ platform: 'harmonyos' }), signal);
-  const connected = inventory.filter((item) => item.platform === 'harmonyos' && item.kind === 'device' && item.target === 'mobile' && item.booted);
-  const serialMatch = connected.find((item) => item.id === selected);
-  const matches = serialMatch ? [serialMatch] : connected.filter((item) => binding?.deviceId === undefined && (selected === undefined || item.name === selected));
-  if (matches.length !== 1) {
-    const reason = matches.length === 0 ? 'No connected HarmonyOS phone matches' : 'Multiple connected HarmonyOS phones match';
-    throw new EngineError('ENGINE_FAILURE', `${reason} ${selected ?? 'this target'}. Check hdc list targets and select one HDC serial with --device.`, { retryable: false });
-  }
-  const phone = matches[0]!;
-  if (options.prepare?.reservedDevices?.has(phone.id)) {
-    throw new ConfigurationError('UNSUPPORTED_CAPABILITY', `device ${phone.id} is reserved for a worker in this run`);
-  }
-  if (phone.claimedBy && phone.claimedBy.session !== session && !(await options.reclaim?.(phone.claimedBy.session))) {
-    const message = `HarmonyOS phone ${phone.id} is held by session "${phone.claimedBy.session}". Close that session before running this target.`;
-    if (options.prepare?.device !== undefined) throw new ConfigurationError('UNSUPPORTED_CAPABILITY', message);
-    throw new EngineError('DEVICE_BUSY', message, { retryable: false });
-  }
-  return phone;
-}
-
 type SessionNamer = (runId: string, slot: number, targetName: string) => string;
 
 interface AcquireOptions {
@@ -341,8 +316,26 @@ export class DevicePool {
     return `${this.prefix}-${OWNER}${owned?.tail ?? ''}${context}`;
   }
 
-  harmonyPhone(client: AgentDeviceClient, binding: Pick<SlotBinding, 'device' | 'deviceId'> | undefined, session: string, signal: AbortSignal, prepare?: PoolPrepareInfo) {
-    return harmonyPhone(client, binding, session, signal, { reclaim: (owner) => this.closeDeadSession(owner), prepare });
+  async harmonyPhone(client: AgentDeviceClient, binding: Pick<SlotBinding, 'device' | 'deviceId'> | undefined, session: string, signal: AbortSignal, prepare?: PoolPrepareInfo): Promise<HarmonyPhone> {
+    const selected = binding?.deviceId ?? binding?.device;
+    const inventory = await runCommand('devices', () => client.devices.list({ platform: 'harmonyos' }), signal);
+    const connected = inventory.filter((item) => item.platform === 'harmonyos' && item.kind === 'device' && item.target === 'mobile' && item.booted);
+    const serialMatch = connected.find((item) => item.id === selected);
+    const matches = serialMatch ? [serialMatch] : connected.filter((item) => binding?.deviceId === undefined && (selected === undefined || item.name === selected));
+    if (matches.length !== 1) {
+      const reason = matches.length === 0 ? 'No connected HarmonyOS phone matches' : 'Multiple connected HarmonyOS phones match';
+      throw new EngineError('ENGINE_FAILURE', `${reason} ${selected ?? 'this target'}. Check hdc list targets and select one HDC serial with --device.`, { retryable: false });
+    }
+    const phone = matches[0]!;
+    if (prepare?.reservedDevices?.has(phone.id)) {
+      throw new ConfigurationError('UNSUPPORTED_CAPABILITY', `device ${phone.id} is reserved for a worker in this run`);
+    }
+    if (phone.claimedBy && phone.claimedBy.session !== session && !(await this.closeDeadSession(phone.claimedBy.session))) {
+      const message = `HarmonyOS phone ${phone.id} is held by session "${phone.claimedBy.session}". Close that session before running this target.`;
+      if (prepare?.device !== undefined) throw new ConfigurationError('UNSUPPORTED_CAPABILITY', message);
+      throw new EngineError('DEVICE_BUSY', message, { retryable: false });
+    }
+    return phone;
   }
 
   private async closeDeadSession(owner: string): Promise<boolean> {

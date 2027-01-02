@@ -134,12 +134,6 @@ configTest.beforeAll(async ({ device: workerDevice }) => { await workerDevice.lo
 // @ts-expect-error context is a test fixture: a suite hook does not get it
 configTest.beforeAll(async ({ context }) => { context.name satisfies unknown; });
 
-declare const iosScreen: import('../../src/fixtures.ts').MobileScreen<'ios'>;
-void iosScreen.keyboard.dismiss();
-declare const harmonyScreen: import('../../src/fixtures.ts').MobileScreen<'harmonyos'>;
-// @ts-expect-error HarmonyOS has no dismiss verb.
-void harmonyScreen.keyboard.dismiss();
-void fixtures.screen.keyboard.dismiss();
 const createdMobileTest = createTest(defineConfig({ targets: [{ engine: mobile({ app: { bundleId: 'Settings' }, platform: 'ios' }) }] }));
 createdMobileTest('preserves mobile context on launch()', async ({ launch }) => {
   const second = await launch({ name: 'second' });

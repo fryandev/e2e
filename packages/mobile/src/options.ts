@@ -102,10 +102,9 @@ export interface MobileOptions<Platform extends MobilePlatform = MobilePlatform>
   /**
    * What an observation captures. `full` (default) includes static text, so
    * judgments can read values; `interactive` keeps only actionable nodes and
-   * is cheaper on screens with long lists. HarmonyOS requires `full` because
-   * interactive captures can omit inputs needed to identify private labels.
+   * is cheaper on screens with long lists.
    */
-  readonly snapshot?: 'full' | (Platform extends 'harmonyos' ? never : 'interactive') | undefined;
+  readonly snapshot?: 'full' | 'interactive' | undefined;
   /**
    * The unit of element boxes, the viewport, and points on Android. `dp`
    * (default) uses density-independent pixels, like points on iOS. `px`

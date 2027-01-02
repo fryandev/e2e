@@ -51,7 +51,6 @@ import {
   mayTakeText,
   menuTriggerOf,
   projectSnapshot,
-  viewportOf,
   ROOT_ID,
   screenRoot,
   screenTitle,
@@ -550,9 +549,6 @@ export interface SurfaceSettings {
 export function surfaceSettings(options: MobileOptions): SurfaceSettings {
   rejectUnknownKeys('mobile()', options, MOBILE_OPTION_KEYS);
   checkCoordinates(options);
-  if (options.platform === 'harmonyos' && options.snapshot === 'interactive') {
-    throw new ConfigurationError('INVALID_CONFIG', 'mobile: HarmonyOS requires `snapshot: \'full\'` (the default); interactive snapshots can omit the inputs needed to identify private labels');
-  }
   return {
     settleOptions: settleOptions(options.settle),
     transitionMs: transitionMs(options.transition),
@@ -1677,15 +1673,13 @@ export class AgentDeviceSurface<Platform extends MobilePlatform = MobilePlatform
   }
 
   private project(raw: Capture, keyboardCheck = false): ProjectedScreen {
-    const arkUI = this.options.platform === 'harmonyos';
-    const withheld = arkUI && isTruncated(raw);
-    const projection = projectSnapshot(withheld ? [] : raw.nodes ?? [], {
-      arkUI,
+    const projection = projectSnapshot(raw.nodes ?? [], {
+      arkUI: this.options.platform === 'harmonyos',
       mintId: () => {
         this.idCounter += 1;
         return `n${this.idCounter}`;
       },
-      viewport: raw.viewport ?? (withheld ? viewportOf(raw.nodes ?? []) : undefined),
+      viewport: raw.viewport,
       refsGeneration: raw.refsGeneration,
       keyboard: keyboardBand(raw.nodes ?? [], raw.keyboard, raw.viewport),
     });

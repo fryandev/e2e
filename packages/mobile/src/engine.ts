@@ -16,7 +16,7 @@ import { surfaceSettings } from './surface.ts';
 import { startWorker, type MobileRuntime } from './worker.ts';
 
 /** What a mobile handle's `extend` returns, as the `mobile()` engine's type carries it. */
-export type MobileExtension<Platform extends string = MobilePlatform> = EngineExtensionOf<MobileContext<Platform extends MobilePlatform ? Platform : MobilePlatform>>;
+export type MobileExtension = EngineExtensionOf<MobileContext>;
 
 /** Select one local device by name, simulator UDID or Android serial for this launch. */
 export interface MobileLaunchOptions {
@@ -28,13 +28,13 @@ export interface MobileLaunchOptions {
  * names this package: a project sees `@e2e-dev/core` only through its
  * dependencies, and TypeScript cannot write that path in a declaration.
  */
-export type MobileEngine<Platform extends string = string> = Engine<MobileResource, Platform, MobileExtension<Platform>, MobileLaunchOptions>;
+export interface MobileEngine<Platform extends string = string> extends Engine<MobileResource, Platform, MobileExtension, MobileLaunchOptions> {}
 
 const runtimes = new WeakMap<Engine, MobileRuntime>();
 
 export function buildEngine<Platform extends MobilePlatform>(runtime: MobileRuntime<Platform>): MobileEngine<Platform> {
   const { app, options: { platform } } = runtime;
-  const engine = defineEngine<MobileResource, Platform, MobileExtension<Platform>, MobileLaunchOptions>({
+  const engine = defineEngine<MobileResource, Platform, MobileExtension, MobileLaunchOptions>({
     name: 'mobile',
     version: ownVersion(),
     replayProfile: () => undefined,
